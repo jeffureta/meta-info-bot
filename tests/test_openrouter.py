@@ -6,7 +6,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-from metactl import CostPolicyBlockedError, ModelUnavailableError, RateLimitedError
+from metactl import CostPolicyBlockedError, ModelUnavailableError, NetworkError, RateLimitedError
 from metactl.openrouter import OpenRouterClient
 
 
@@ -105,8 +105,55 @@ class TestOpenRouterClient(unittest.TestCase):
         with self.assertRaises(CostPolicyBlockedError):
             client.chat([{"role": "user", "content": "Hi"}], model="meta-llama/llama-3.3-70b-instruct", mock=True)
         res = client.chat([{"role": "user", "content": "What is the capital of Japan?"}], mock=True)
-        self.assertTrue(res["model"].startswith("meta-llama/"))
+        self.assertTrue(res["model"].startswith(("meta/", "meta-llama/")))
         self.assertTrue(res["model"].endswith(":free"))
+
+    def test_catalog_fetch_includes_meta_and_meta_llama_free_models(self) -> None:
+        catalog = {
+            "data": [
+                {"id": "meta-llama/llama-3.3-70b-instruct:free", "context_length": 131072, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "meta/muse-ember-1.1:free", "context_length": 1048576, "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "google/gemma-3-27b-it:free", "context_length": 131072, "pricing": {"prompt": "0", "completion": "0"}},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "catalog_cache.json"
+            client = OpenRouterClient(api_key="test", cache_path=cache, sleep_fn=lambda _: None)
+            with mock.patch("urllib.request.urlopen", return_value=_FakeHTTPResponse(catalog)):
+                models = client.list_meta_free_models()
+            self.assertEqual(
+                [m["id"] for m in models],
+                ["meta/muse-ember-1.1:free", "meta-llama/llama-3.3-70b-instruct:free"],
+            )
+
+    def test_http_403_key_limit_exceeded_raises_cost_policy_blocked(self) -> None:
+        err_body = json.dumps(
+            {"error": {"message": "Key limit exceeded (total limit). $0.00 of $0.00 used; does not reset."}}
+        )
+        client = OpenRouterClient(api_key="test", sleep_fn=lambda _: None)
+        with mock.patch("urllib.request.urlopen", side_effect=_http_error(403, err_body)):
+            with self.assertRaises(CostPolicyBlockedError) as ctx:
+                client.chat([{"role": "user", "content": "Hi"}], model="meta/muse-ember-1.1:free")
+        self.assertEqual(ctx.exception.exit_code, 2)
+        self.assertIn("Key limit exceeded", ctx.exception.message)
+        self.assertEqual(ctx.exception.details.get("http_status"), 403)
+
+    def test_http_402_insufficient_credits_raises_cost_policy_blocked(self) -> None:
+        err_body = json.dumps({"error": {"message": "Insufficient credits"}})
+        client = OpenRouterClient(api_key="test", sleep_fn=lambda _: None)
+        with mock.patch("urllib.request.urlopen", side_effect=_http_error(402, err_body)):
+            with self.assertRaises(CostPolicyBlockedError) as ctx:
+                client.chat([{"role": "user", "content": "Hi"}], model="meta/muse-ember-1.1:free")
+        self.assertEqual(ctx.exception.exit_code, 2)
+        self.assertIn("Insufficient credits", ctx.exception.message)
+
+    def test_http_500_includes_parsed_error_message_in_network_error(self) -> None:
+        err_body = json.dumps({"error": {"message": "Upstream provider failure"}})
+        client = OpenRouterClient(api_key="test", sleep_fn=lambda _: None)
+        with mock.patch("urllib.request.urlopen", side_effect=_http_error(500, err_body)):
+            with self.assertRaises(NetworkError) as ctx:
+                client.chat([{"role": "user", "content": "Hi"}], model="meta/muse-ember-1.1:free")
+        self.assertIn("Upstream provider failure", ctx.exception.message)
 
 
 if __name__ == "__main__":
