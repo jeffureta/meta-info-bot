@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from metactl import (
     AuthMissingError,
+    CostPolicyBlockedError,
     ModelUnavailableError,
     NetworkError,
     RateLimitedError,
@@ -19,7 +20,7 @@ from metactl.guard import ZeroCostGuard
 
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MOCK_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
+DEFAULT_MOCK_MODEL = "meta/muse-ember-1.1:free"
 CACHE_TTL_SECONDS = 900  # 15 minutes
 
 
@@ -48,8 +49,8 @@ class OpenRouterClient:
             return [
                 {
                     "id": DEFAULT_MOCK_MODEL,
-                    "name": "Meta: Llama 3.3 70B Instruct (free)",
-                    "context_length": 131072,
+                    "name": "Meta: Muse Ember 1.1 (free)",
+                    "context_length": 1048576,
                     "pricing": {"prompt": "0", "completion": "0"},
                 }
             ]
@@ -101,7 +102,7 @@ class OpenRouterClient:
             candidates = [m["id"] for m in ranked]
             if not candidates:
                 raise ModelUnavailableError(
-                    "No active 'meta-llama/*:free' models found in OpenRouter catalog."
+                    "No active 'meta/*:free' or 'meta-llama/*:free' models found in OpenRouter catalog."
                 )
 
         if mock:
@@ -140,8 +141,19 @@ class OpenRouterClient:
                     if exc.code in (404, 503):
                         last_error = f"HTTP {exc.code} on {candidate}"
                         break
+                    err_msg = self._extract_http_error_message(exc)
+                    if self._is_spend_limit_error(exc.code, err_msg):
+                        raise CostPolicyBlockedError(
+                            f"OpenRouter blocked request on {candidate} (HTTP {exc.code}): {err_msg}. "
+                            "Ensure you are using a $0 Meta ':free' model.",
+                            details={
+                                "http_status": exc.code,
+                                "model": candidate,
+                                "provider_message": err_msg,
+                            },
+                        ) from exc
                     raise NetworkError(
-                        f"OpenRouter HTTP {exc.code} on {candidate}: {exc.reason}"
+                        f"OpenRouter HTTP {exc.code} on {candidate}: {err_msg}"
                     ) from exc
                 except Exception as exc:
                     raise NetworkError(f"OpenRouter request failed: {exc}") from exc
@@ -153,6 +165,37 @@ class OpenRouterClient:
         raise ModelUnavailableError(
             f"All Meta :free models unavailable ({last_error})."
         )
+
+    @staticmethod
+    def _extract_http_error_message(exc: urllib.error.HTTPError) -> str:
+        """Safely extract provider error message from an OpenRouter HTTPError."""
+        raw = ""
+        try:
+            raw = exc.read().decode("utf-8", errors="replace").strip()
+        except Exception:
+            raw = ""
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                err = parsed.get("error")
+                if isinstance(err, dict) and err.get("message"):
+                    return str(err["message"])
+                if isinstance(err, str) and err:
+                    return err
+            except Exception:
+                pass
+            return raw
+        return str(exc.reason)
+
+    @staticmethod
+    def _is_spend_limit_error(code: int, message: str) -> bool:
+        """Return True for OpenRouter HTTP 402/403 spend, credit, or key-limit errors."""
+        if code == 402:
+            return True
+        if code == 403:
+            lowered = message.lower()
+            return any(kw in lowered for kw in ("key limit", "spend limit", "credit", "insufficient"))
+        return False
 
     def _post_completion(self, model_id: str, messages: list[dict[str, str]]) -> str:
         body = json.dumps({"model": model_id, "messages": messages}).encode("utf-8")

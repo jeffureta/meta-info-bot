@@ -68,7 +68,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     auth_sub.add_parser("set", help="Store OpenRouter API key with 0600 permissions")
     auth_sub.add_parser("status", help="Check API key availability")
 
-    models_p = sub.add_parser("models", help="List ranked meta-llama/*:free models")
+    models_p = sub.add_parser("models", help="List ranked meta/*:free and meta-llama/*:free models")
     models_p.add_argument("--refresh", action="store_true", help="Bypass 15-min catalog cache")
     models_p.add_argument("--mock", action="store_true", help="Use offline mock catalog")
 
@@ -80,7 +80,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     ask_p.add_argument("question", help="Question to ask")
     ask_p.add_argument("--web", action="store_true", help="Include $0 free web lookup grounding")
     ask_p.add_argument("--session", default="default", help="Session ID in SQLite WAL store")
-    ask_p.add_argument("--model", default=None, help="Specific meta-llama/*:free model ID")
+    ask_p.add_argument("--model", default=None, help="Specific meta/*:free or meta-llama/*:free model ID")
     ask_p.add_argument("--mock", action="store_true", help="Offline deterministic mock mode")
 
     hist_p = sub.add_parser("history", help="View sessions or messages")

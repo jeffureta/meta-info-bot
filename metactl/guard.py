@@ -9,18 +9,19 @@ from metactl import CostPolicyBlockedError
 
 _PARAM_RE = re.compile(r"(\d+(?:\.\d+)?)b\b", re.IGNORECASE)
 _PRICING_FIELDS = ("prompt", "completion", "request", "image")
+_ALLOWED_PREFIXES = ("meta/", "meta-llama/")
 
 
 class ZeroCostGuard:
-    """Enforces that only $0 Meta Llama (:free) models on OpenRouter are used."""
+    """Enforces that only $0 Meta (:free) models on OpenRouter are used."""
 
     @staticmethod
     def validate_model_id(model_id: str) -> str:
-        """Validate that model_id is a Meta Llama :free model."""
+        """Validate that model_id is a Meta :free model."""
         cleaned = (model_id or "").strip()
-        if not cleaned.startswith("meta-llama/") or not cleaned.endswith(":free"):
+        if not cleaned.startswith(_ALLOWED_PREFIXES) or not cleaned.endswith(":free"):
             raise CostPolicyBlockedError(
-                f"Blocked model '{cleaned}': only 'meta-llama/*:free' models are permitted.",
+                f"Blocked model '{cleaned}': only 'meta/*:free' or 'meta-llama/*:free' models are permitted.",
                 details={"model": cleaned},
             )
         return cleaned
@@ -59,12 +60,14 @@ class ZeroCostGuard:
                 continue
             valid.append(entry)
 
-        def _sort_key(entry: dict[str, Any]) -> tuple[float, int, int, str]:
+        def _sort_key(entry: dict[str, Any]) -> tuple[int, float, float, int, str]:
             mid = str(entry.get("id", "")).lower()
             match = _PARAM_RE.search(mid)
             params_b = float(match.group(1)) if match else 0.0
             is_instruct = 1 if "instruct" in mid else 0
             ctx = int(entry.get("context_length") or 0)
-            return (-params_b, -is_instruct, -ctx, mid)
+            if mid.startswith("meta/"):
+                return (0, -float(ctx), -params_b, -is_instruct, mid)
+            return (1, -params_b, -float(is_instruct), -ctx, mid)
 
         return sorted(valid, key=_sort_key)
