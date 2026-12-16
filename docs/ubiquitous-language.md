@@ -1,8 +1,9 @@
 # Ubiquitous Language (`meta-info-bot`)
 
-- **Meta Free Model:** An OpenRouter model whose ID starts with `meta/` or `meta-llama/`, ends with `:free`, and reports `0` for all pricing fields (`prompt`, `completion`, `request`, `image`).
-- **ZeroCostGuard:** Deterministic policy gate executed before every outbound inference call; rejects any non-Meta or non-free model with exit code `2` (`COST_POLICY_BLOCKED`).
-- **Catalog Snapshot:** Locally cached list of active Meta `:free` models fetched from OpenRouter's public `/api/v1/models` endpoint (15-minute TTL), ranking `meta/*:free` first by context window, then `meta-llama/*:free` by parameter size (`70b` > `11b` > `8b` > `3b`).
+- **Meta Free Model:** A strictly `$0` Meta model: either a Meta Llama chat model on Groq's free tier (`llama-*`, `meta-llama/*`, excluding guard/audio models) or an OpenRouter `:free` model (`meta/*:free`, `meta-llama/*:free`) reporting `0` for all pricing fields.
+- **ZeroCostGuard:** Deterministic policy gate executed before every outbound inference call; rejects any non-Meta, non-chat, or non-free model with exit code `2` (`COST_POLICY_BLOCKED`).
+- **ProviderRouter:** Deterministic router that uses Groq's free tier as primary when configured and automatically falls back to OpenRouter `:free` on `429`, `503`, `404`, or missing Groq auth.
+- **Catalog Snapshot:** Locally cached list of active Meta models (`15m` TTL) per provider.
 - **Grounding Snippet:** Bounded, cited text excerpt returned by `FreeWebLookup` (Wikipedia REST API + DuckDuckGo Instant Answer).
 - **Session:** Named local Q&A thread persisted in `data/meta.db` (SQLite WAL).
 

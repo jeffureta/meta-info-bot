@@ -10,6 +10,8 @@ from metactl import CostPolicyBlockedError
 _PARAM_RE = re.compile(r"(\d+(?:\.\d+)?)b\b", re.IGNORECASE)
 _PRICING_FIELDS = ("prompt", "completion", "request", "image")
 _ALLOWED_PREFIXES = ("meta/", "meta-llama/")
+_GROQ_ALLOWED_PREFIXES = ("llama-", "meta-llama/")
+_GROQ_BLOCKED_SUBSTRINGS = ("guard", "whisper", "tts", "audio")
 
 
 class ZeroCostGuard:
@@ -69,5 +71,43 @@ class ZeroCostGuard:
             if mid.startswith("meta/"):
                 return (0, -float(ctx), -params_b, -is_instruct, mid)
             return (1, -params_b, -float(is_instruct), -ctx, mid)
+
+        return sorted(valid, key=_sort_key)
+
+    @staticmethod
+    def validate_groq_model_id(model_id: str) -> str:
+        """Validate that model_id is a Meta Llama chat model on Groq."""
+        cleaned = (model_id or "").strip()
+        lowered = cleaned.lower()
+        if not lowered.startswith(_GROQ_ALLOWED_PREFIXES) or any(
+            bad in lowered for bad in _GROQ_BLOCKED_SUBSTRINGS
+        ):
+            raise CostPolicyBlockedError(
+                f"Blocked Groq model '{cleaned}': only Meta Llama chat models are permitted.",
+                details={"model": cleaned},
+            )
+        return cleaned
+
+    @classmethod
+    def rank_groq_meta_models(cls, models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Filter to active Groq Meta Llama chat models and rank deterministically."""
+        valid: list[dict[str, Any]] = []
+        for entry in models:
+            if entry.get("active") is False:
+                continue
+            model_id = str(entry.get("id", ""))
+            try:
+                cls.validate_groq_model_id(model_id)
+            except CostPolicyBlockedError:
+                continue
+            valid.append(entry)
+
+        def _sort_key(entry: dict[str, Any]) -> tuple[float, int, int, str]:
+            mid = str(entry.get("id", "")).lower()
+            match = _PARAM_RE.search(mid)
+            params_b = float(match.group(1)) if match else 0.0
+            is_llama4 = 1 if "llama-4" in mid else 0
+            ctx = int(entry.get("context_window") or entry.get("context_length") or 0)
+            return (-params_b, -is_llama4, -ctx, mid)
 
         return sorted(valid, key=_sort_key)

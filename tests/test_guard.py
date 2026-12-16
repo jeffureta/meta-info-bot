@@ -49,6 +49,46 @@ class TestZeroCostGuard(unittest.TestCase):
             ],
         )
 
+    def test_allows_groq_meta_llama_models(self) -> None:
+        for allowed in (
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+        ):
+            self.assertEqual(ZeroCostGuard.validate_groq_model_id(allowed), allowed)
+
+    def test_blocks_non_meta_or_non_chat_groq_models(self) -> None:
+        for bad in (
+            "qwen/qwen3-32b",
+            "mixtral-8x7b-32768",
+            "gemma2-9b-it",
+            "meta-llama/llama-guard-4-12b",
+            "whisper-large-v3",
+            "",
+        ):
+            with self.assertRaises(CostPolicyBlockedError) as ctx:
+                ZeroCostGuard.validate_groq_model_id(bad)
+            self.assertEqual(ctx.exception.exit_code, 2)
+
+    def test_ranks_groq_meta_models_deterministically(self) -> None:
+        raw = [
+            {"id": "llama-3.1-8b-instant", "active": True, "context_window": 131072},
+            {"id": "qwen/qwen3-32b", "active": True, "context_window": 131072},
+            {"id": "meta-llama/llama-guard-4-12b", "active": True, "context_window": 131072},
+            {"id": "llama-3.3-70b-versatile", "active": True, "context_window": 131072},
+            {"id": "meta-llama/llama-4-scout-17b-16e-instruct", "active": True, "context_window": 131072},
+            {"id": "llama-3.1-70b-versatile", "active": False, "context_window": 131072},
+        ]
+        ranked = ZeroCostGuard.rank_groq_meta_models(raw)
+        self.assertEqual(
+            [m["id"] for m in ranked],
+            [
+                "llama-3.3-70b-versatile",
+                "meta-llama/llama-4-scout-17b-16e-instruct",
+                "llama-3.1-8b-instant",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

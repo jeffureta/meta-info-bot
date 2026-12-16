@@ -22,7 +22,8 @@ class TestCLI(unittest.TestCase):
             )
             self.assertEqual(code, 0)
             self.assertTrue(payload["ok"])
-            self.assertTrue(payload["model"].endswith(":free"))
+            self.assertEqual(payload["provider"], "groq")
+            self.assertEqual(payload["model"], "llama-3.3-70b-versatile")
 
             code2, hist = self._run_cli(["--data-dir", tmp, "--json", "history", "--session", "demo"])
             self.assertEqual(code2, 0)
@@ -37,6 +38,8 @@ class TestCLI(unittest.TestCase):
                     "--json",
                     "ask",
                     "Test",
+                    "--provider",
+                    "openrouter",
                     "--model",
                     "meta-llama/llama-3.3-70b-instruct",
                     "--mock",
@@ -49,7 +52,20 @@ class TestCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code, models = self._run_cli(["--data-dir", tmp, "--json", "models", "--mock"])
             self.assertEqual(code, 0)
+            self.assertEqual(models["provider"], "groq")
             self.assertGreaterEqual(len(models["models"]), 1)
+
+            code_or, models_or = self._run_cli(
+                ["--data-dir", tmp, "--json", "models", "--provider", "openrouter", "--mock"]
+            )
+            self.assertEqual(code_or, 0)
+            self.assertEqual(models_or["provider"], "openrouter")
+            self.assertTrue(models_or["models"][0]["id"].endswith(":free"))
+
+            code_doc, doc = self._run_cli(["--data-dir", tmp, "--json", "doctor"])
+            self.assertEqual(code_doc, 0)
+            self.assertIn("groq", doc["providers"])
+            self.assertIn("openrouter", doc["providers"])
 
 
 if __name__ == "__main__":
