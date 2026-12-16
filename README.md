@@ -1,6 +1,6 @@
 # Meta (`meta-info-bot`)
 
-Strictly **\$0 cost-free** general-information OpenMausBot backed by Meta's `:free` models on **OpenRouter** (`meta/*:free`, `meta-llama/*:free`) and a stdlib-only Python CLI (`metactl`), engineered for Apple Silicon Macs (M1 8GB RAM).
+Strictly **\$0 cost-free** general-information OpenMausBot backed by **Groq's free tier** (primary, Meta Llama models) with automatic fallback to **OpenRouter `:free`** (`meta/*:free`, `meta-llama/*:free`) and a stdlib-only Python CLI (`metactl`), engineered for Apple Silicon Macs (M1 8GB RAM).
 
 ## Strictly \$0 Meta `:free` Architecture
 - **`ZeroCostGuard`:** Hard-blocks any model that does not match `meta/*:free` or `meta-llama/*:free`, or reports non-zero pricing (exit code `2`, `COST_POLICY_BLOCKED`).
@@ -13,7 +13,8 @@ Strictly **\$0 cost-free** general-information OpenMausBot backed by Meta's `:fr
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --no-build-isolation --no-deps -e .
-.venv/bin/metactl auth set       # stores key at $HOME/.config/metactl/openrouter.key (chmod 600)
+.venv/bin/metactl auth set --provider groq       # stores key at $HOME/.config/metactl/groq.key (chmod 600)
+.venv/bin/metactl auth set --provider openrouter # optional fallback key (openrouter.key)
 .venv/bin/metactl doctor --json
 .venv/bin/metactl models --json
 .venv/bin/metactl ask "What is the capital of Japan?" --json

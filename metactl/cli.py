@@ -11,6 +11,7 @@ from typing import Any
 
 from metactl import AuthMissingError, MetaError, __version__
 from metactl.config import (
+    DEFAULT_GROQ_KEY_PATH,
     DEFAULT_KEY_PATH,
     check_key_permissions,
     get_catalog_cache_path,
@@ -18,7 +19,9 @@ from metactl.config import (
     load_api_key,
     save_api_key,
 )
+from metactl.groq import GroqClient
 from metactl.openrouter import OpenRouterClient
+from metactl.router import ProviderRouter
 from metactl.store import SessionStore
 from metactl.web_lookup import FreeWebLookup
 
@@ -63,12 +66,15 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
 
     sub.add_parser("doctor", help="Check environment, key permissions, and SQLite health")
 
-    auth_p = sub.add_parser("auth", help="Manage OpenRouter API key")
+    auth_p = sub.add_parser("auth", help="Manage provider API keys")
     auth_sub = auth_p.add_subparsers(dest="auth_cmd", required=True)
-    auth_sub.add_parser("set", help="Store OpenRouter API key with 0600 permissions")
-    auth_sub.add_parser("status", help="Check API key availability")
+    auth_set = auth_sub.add_parser("set", help="Store provider API key with 0600 permissions")
+    auth_set.add_argument("--provider", choices=["groq", "openrouter"], default="groq")
+    auth_status = auth_sub.add_parser("status", help="Check API key availability")
+    auth_status.add_argument("--provider", choices=["groq", "openrouter"], default=None)
 
-    models_p = sub.add_parser("models", help="List ranked meta/*:free and meta-llama/*:free models")
+    models_p = sub.add_parser("models", help="List ranked $0 Meta Llama models")
+    models_p.add_argument("--provider", choices=["auto", "groq", "openrouter"], default="auto")
     models_p.add_argument("--refresh", action="store_true", help="Bypass 15-min catalog cache")
     models_p.add_argument("--mock", action="store_true", help="Use offline mock catalog")
 
@@ -80,7 +86,8 @@ def _build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     ask_p.add_argument("question", help="Question to ask")
     ask_p.add_argument("--web", action="store_true", help="Include $0 free web lookup grounding")
     ask_p.add_argument("--session", default="default", help="Session ID in SQLite WAL store")
-    ask_p.add_argument("--model", default=None, help="Specific meta/*:free or meta-llama/*:free model ID")
+    ask_p.add_argument("--provider", choices=["auto", "groq", "openrouter"], default="auto")
+    ask_p.add_argument("--model", default=None, help="Specific Meta Llama model ID")
     ask_p.add_argument("--mock", action="store_true", help="Offline deterministic mock mode")
 
     hist_p = sub.add_parser("history", help="View sessions or messages")
@@ -99,49 +106,80 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "auth":
             if args.auth_cmd == "set":
-                key = getpass.getpass("OpenRouter API key: ")
-                path = save_api_key(key)
-                _emit({"ok": True, "key_path": str(path), "permissions": "0600"}, as_json)
+                label = "Groq" if args.provider == "groq" else "OpenRouter"
+                key = getpass.getpass(f"{label} API key: ")
+                path = save_api_key(key, provider=args.provider)
+                _emit({"ok": True, "provider": args.provider, "key_path": str(path), "permissions": "0600"}, as_json)
                 return 0
-            key_ok = True
-            try:
-                load_api_key()
-            except AuthMissingError:
-                key_ok = False
-            _emit(
-                {
+            providers_to_check = [args.provider] if args.provider else ["groq", "openrouter"]
+            status_map: dict[str, Any] = {}
+            any_ok = False
+            for prov in providers_to_check:
+                key_ok = True
+                try:
+                    load_api_key(provider=prov)
+                except AuthMissingError:
+                    key_ok = False
+                any_ok = any_ok or key_ok
+                kpath = DEFAULT_GROQ_KEY_PATH if prov == "groq" else DEFAULT_KEY_PATH
+                status_map[prov] = {
                     "ok": key_ok,
-                    "key_path": str(DEFAULT_KEY_PATH),
-                    "permissions_0600": check_key_permissions(DEFAULT_KEY_PATH),
-                },
-                as_json,
-            )
-            return 0 if key_ok else 3
+                    "key_path": str(kpath),
+                    "permissions_0600": check_key_permissions(kpath, provider=prov),
+                }
+            _emit({"ok": any_ok, "providers": status_map}, as_json)
+            return 0 if any_ok else 3
 
         if args.command == "doctor":
             store = SessionStore(get_db_path(data_dir))
-            key_ok = True
-            try:
-                load_api_key()
-            except AuthMissingError:
-                key_ok = False
+            provider_status: dict[str, Any] = {}
+            for prov, kpath in (("groq", DEFAULT_GROQ_KEY_PATH), ("openrouter", DEFAULT_KEY_PATH)):
+                key_ok = True
+                try:
+                    load_api_key(provider=prov)
+                except AuthMissingError:
+                    key_ok = False
+                provider_status[prov] = {
+                    "api_key_configured": key_ok,
+                    "key_permissions_0600": check_key_permissions(kpath, provider=prov),
+                }
             _emit(
                 {
                     "ok": True,
                     "version": __version__,
                     "python": sys.version.split()[0],
-                    "api_key_configured": key_ok,
-                    "key_permissions_0600": check_key_permissions(DEFAULT_KEY_PATH),
+                    "providers": provider_status,
                     "db_path": str(store.db_path),
                 },
                 as_json,
             )
             return 0
 
+        def _build_router(mock: bool) -> ProviderRouter:
+            groq_key = None
+            or_key = None
+            if not mock:
+                try:
+                    groq_key = load_api_key(provider="groq")
+                except AuthMissingError:
+                    pass
+                try:
+                    or_key = load_api_key(provider="openrouter")
+                except AuthMissingError:
+                    pass
+            return ProviderRouter(
+                groq_client=GroqClient(api_key=groq_key, cache_path=get_catalog_cache_path(data_dir, provider="groq")),
+                openrouter_client=OpenRouterClient(api_key=or_key, cache_path=get_catalog_cache_path(data_dir, provider="openrouter")),
+            )
+
         if args.command == "models":
-            client = OpenRouterClient(cache_path=get_catalog_cache_path(data_dir))
-            models = client.list_meta_free_models(force_refresh=args.refresh, mock=args.mock)
-            _emit({"ok": True, "models": models}, as_json)
+            router = _build_router(args.mock)
+            prov_used, models = router.list_models(
+                provider=args.provider,
+                force_refresh=args.refresh,
+                mock=args.mock,
+            )
+            _emit({"ok": True, "provider": prov_used, "models": models}, as_json)
             return 0
 
         if args.command == "search":
@@ -150,8 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "ask":
-            api_key = None if args.mock else load_api_key()
-            client = OpenRouterClient(api_key=api_key, cache_path=get_catalog_cache_path(data_dir))
+            router = _build_router(args.mock)
             store = SessionStore(get_db_path(data_dir))
             store.ensure_session(args.session)
 
@@ -173,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
                 user_content = f"{args.question}\n\nWeb Grounding:\n{grounding}"
             messages.append({"role": "user", "content": user_content})
 
-            res = client.chat(messages, model=args.model, mock=args.mock)
+            res = router.chat(messages, provider=args.provider, model=args.model, mock=args.mock)
             store.add_message(args.session, "user", args.question)
             store.add_message(
                 args.session,
@@ -182,18 +219,19 @@ def main(argv: list[str] | None = None) -> int:
                 model=res["model"],
                 sources=sources,
             )
-            _emit(
-                {
-                    "ok": True,
-                    "session": args.session,
-                    "model": res["model"],
-                    "answer": res["content"],
-                    "sources": sources,
-                    "warnings": warnings,
-                    "mock": res["mock"],
-                },
-                as_json,
-            )
+            payload = {
+                "ok": True,
+                "session": args.session,
+                "provider": res["provider"],
+                "model": res["model"],
+                "answer": res["content"],
+                "sources": sources,
+                "warnings": warnings,
+                "mock": res["mock"],
+            }
+            if "fallback_from" in res:
+                payload["fallback_from"] = res["fallback_from"]
+            _emit(payload, as_json)
             return 0
 
         if args.command == "history":

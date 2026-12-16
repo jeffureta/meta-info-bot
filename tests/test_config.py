@@ -6,7 +6,13 @@ from pathlib import Path
 from unittest import mock
 
 from metactl import AuthMissingError
-from metactl.config import check_key_permissions, load_api_key, save_api_key
+from metactl.config import (
+    DEFAULT_GROQ_KEY_PATH,
+    check_key_permissions,
+    get_catalog_cache_path,
+    load_api_key,
+    save_api_key,
+)
 
 
 class TestConfig(unittest.TestCase):
@@ -34,6 +40,17 @@ class TestConfig(unittest.TestCase):
                 with self.assertRaises(AuthMissingError) as ctx:
                     load_api_key(key_path=missing)
                 self.assertEqual(ctx.exception.exit_code, 3)
+
+    def test_groq_env_var_and_provider_paths(self) -> None:
+        self.assertEqual(DEFAULT_GROQ_KEY_PATH.name, "groq.key")
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            self.assertEqual(
+                get_catalog_cache_path(data_dir, provider="groq"),
+                data_dir / "groq_catalog_cache.json",
+            )
+            with mock.patch.dict(os.environ, {"GROQ_API_KEY": "gsk_env_123"}):
+                self.assertEqual(load_api_key(provider="groq"), "gsk_env_123")
 
 
 if __name__ == "__main__":
