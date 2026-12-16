@@ -1,11 +1,11 @@
 # Meta (`meta-info-bot`)
 
-Strictly **\$0 cost-free** general-information OpenMausBot backed by **Groq's free tier** (primary, Meta Llama models) with automatic fallback to **OpenRouter `:free`** (`meta/*:free`, `meta-llama/*:free`) and a stdlib-only Python CLI (`metactl`), engineered for Apple Silicon Macs (M1 8GB RAM).
+Strictly **\$0 cost-free** general-information OpenMausBot backed by **Groq's free tier** (primary: `openai/gpt-oss-*`, `qwen/*`, `llama-*`) with automatic fallback to **OpenRouter `:free`** (`meta/*:free`, `meta-llama/*:free`) and a stdlib-only Python CLI (`metactl`), engineered for Apple Silicon Macs (M1 8GB RAM).
 
 ## Strictly \$0 Meta `:free` Architecture
-- **`ZeroCostGuard`:** Hard-blocks any model that does not match `meta/*:free` or `meta-llama/*:free`, or reports non-zero pricing (exit code `2`, `COST_POLICY_BLOCKED`).
-- **Dynamic Catalog Discovery:** Fetches active `meta/*:free` and `meta-llama/*:free` models from OpenRouter's public catalog (`15m` local TTL cache) and ranks them deterministically (`meta/*:free` by context window, then `meta-llama/*:free` by `70b` > `11b` > `8b` > `3b`).
-- **Resilient Free-Tier Handling:** Bounded backoff on `429`, automatic rotation across other Meta `:free` models on `429`/`404`/`503`, `COST_POLICY_BLOCKED` (`2`) on `402`/`403` key-limit responses, and clean exit codes (`4` `RATE_LIMITED`, `5` `MODEL_UNAVAILABLE`) if exhausted — never falls back to paid or non-Meta models.
+- **`ZeroCostGuard`:** Hard-blocks paid or non-chat models (`guard`/`safeguard`/`whisper`/`tts`/`audio` on Groq; anything outside `meta/*:free` or `meta-llama/*:free` on OpenRouter; exit code `2`, `COST_POLICY_BLOCKED`).
+- **Dynamic Catalog Discovery:** Fetches active free-tier chat models from Groq and OpenRouter (`15m` local TTL cache) and ranks them deterministically.
+- **Resilient Free-Tier Handling:** Proactively compacts oversized Groq payloads (~8,000 TPM cap), retries minimal payloads on HTTP `413`, rotates on `429`/`404`/`503`/unsupported-tool `400`, and falls back to OpenRouter `:free`.
 - **Optional \$0 Web Lookup:** Wikipedia REST API + DuckDuckGo Instant Answer (`--web`) with cited snippets.
 - **Local Session Memory:** Lightweight SQLite WAL (`data/meta.db`) for bounded recent turn context.
 

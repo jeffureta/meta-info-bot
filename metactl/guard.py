@@ -10,8 +10,16 @@ from metactl import CostPolicyBlockedError
 _PARAM_RE = re.compile(r"(\d+(?:\.\d+)?)b\b", re.IGNORECASE)
 _PRICING_FIELDS = ("prompt", "completion", "request", "image")
 _ALLOWED_PREFIXES = ("meta/", "meta-llama/")
-_GROQ_ALLOWED_PREFIXES = ("llama-", "meta-llama/")
-_GROQ_BLOCKED_SUBSTRINGS = ("guard", "whisper", "tts", "audio")
+_GROQ_ALLOWED_PREFIXES = ("llama-", "meta-llama/", "openai/gpt-oss-", "qwen/", "allam-")
+_GROQ_BLOCKED_SUBSTRINGS = (
+    "guard",
+    "safeguard",
+    "whisper",
+    "tts",
+    "audio",
+    "orpheus",
+    "prompt-guard",
+)
 
 
 class ZeroCostGuard:
@@ -76,14 +84,14 @@ class ZeroCostGuard:
 
     @staticmethod
     def validate_groq_model_id(model_id: str) -> str:
-        """Validate that model_id is a Meta Llama chat model on Groq."""
+        """Validate that model_id is an allowed free-tier chat model on Groq."""
         cleaned = (model_id or "").strip()
         lowered = cleaned.lower()
         if not lowered.startswith(_GROQ_ALLOWED_PREFIXES) or any(
             bad in lowered for bad in _GROQ_BLOCKED_SUBSTRINGS
         ):
             raise CostPolicyBlockedError(
-                f"Blocked Groq model '{cleaned}': only Meta Llama chat models are permitted.",
+                f"Blocked Groq model '{cleaned}': only Groq free-tier chat models are permitted.",
                 details={"model": cleaned},
             )
         return cleaned
