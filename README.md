@@ -9,10 +9,14 @@ Strictly **\$0 cost-free** general-information OpenMausBot backed by **Groq's fr
 - **Optional \$0 Web Lookup:** Wikipedia REST API + DuckDuckGo Instant Answer (`--web`) with cited snippets.
 - **Local Session Memory:** Lightweight SQLite WAL (`data/meta.db`) for bounded recent turn context.
 
-## Quickstart
+## Installation
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --no-build-isolation --no-deps -e .
+```
+
+## Usage
+```bash
 .venv/bin/metactl auth set --provider groq       # stores key at $HOME/.config/metactl/groq.key (chmod 600)
 .venv/bin/metactl auth set --provider openrouter # optional fallback key (openrouter.key)
 .venv/bin/metactl doctor --json
@@ -25,3 +29,14 @@ python3 -m venv .venv
 python3 -m unittest discover -s tests -v
 .venv/bin/metactl ask "What is the capital of Japan?" --mock --json
 ```
+
+## Contributing & Security
+- Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
+- To report a security issue privately, see [SECURITY.md](SECURITY.md).
+
+<!-- kat:coffee:start -->
+### ☕ Buy Me a Coffee
+
+- [Stripe](https://buy.stripe.com/fZu5kD4IrgmI6ss2Jt0Ba00)
+- [PayPal](https://paypal.me/jeffureta)
+<!-- kat:coffee:end -->
